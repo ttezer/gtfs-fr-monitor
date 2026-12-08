@@ -15,6 +15,7 @@ import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TextIO
 from zoneinfo import ZoneInfo
 
 from gtfs_fr_pipeline.ids import is_uid
@@ -115,13 +116,16 @@ def from_dataset(detail: dict, org_id: str, feed_id: str) -> tuple[list[Candidat
     return _ordered(found), rejected
 
 
-def from_csv(text: str, org_id: str, feed_id: str) -> tuple[list[Candidate], list[Rejected]]:
+def from_csv(text: str | TextIO, org_id: str, feed_id: str) -> tuple[list[Candidate], list[Rejected]]:
     """The complete export (oldest first). Entries from before the platform's 2025 migration have
-    no resource_id and are not linked to the resource."""
+    no resource_id and are not linked to the resource. A file is read row by row: the export lists
+    every resource of the dataset and can run to hundreds of MB."""
     csv.field_size_limit(sys.maxsize)
     rejected: list[Rejected] = []
     found = []
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in csv.DictReader(io.StringIO(text) if isinstance(text, str) else text):
+        if str(row.get("resource_id")) != feed_id:
+            continue  # another resource: its payload is not parsed
         try:
             payload = json.loads(row.get("payload") or "")
         except json.JSONDecodeError:

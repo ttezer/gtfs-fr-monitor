@@ -39,7 +39,7 @@ class Settings:
     work_dir: Path
     max_stop_times_bytes: int = 100 * MB  # larger feeds wait for a streaming engine (notes/FEASIBILITY.md)
     max_zip_bytes: int = 512 * MB
-    max_csv_bytes: int = 64 * MB
+    max_csv_bytes: int = 512 * MB  # the export lists every resource of the dataset (Transilien: past 64 MB)
     fingerprint_days: int = 120
     download_budget: int = 300  # per run
     max_seconds: float | None = None  # per run: no download starts after it, so the run reaches its commit
@@ -92,11 +92,12 @@ class FrSource:
         finally:
             path.unlink(missing_ok=True)
 
-    def _history_csv(self, numeric_id: int) -> str:
+    def _history_csv(self, numeric_id: int, org_id: str, feed_id: str) -> tuple[list[Candidate], list[Rejected]]:
         url = f"{BASE_URL}/datasets/{numeric_id}/resources_history_csv"
         path = self._fetch(url, "history.csv", self.settings.max_csv_bytes, _is_export_url)
         try:
-            return path.read_text(encoding="utf-8")
+            with path.open(encoding="utf-8", newline="") as rows:
+                return from_csv(rows, org_id, feed_id)
         finally:
             path.unlink(missing_ok=True)
 
@@ -120,7 +121,13 @@ class FrSource:
                     numeric = numeric_dataset_id(detail)
                     if numeric is None:
                         raise ApiError("dataset id for the history export not found")
-                    found, more = from_csv(self._history_csv(numeric), org_id, feed_id)
+                    try:
+                        found, more = self._history_csv(numeric, org_id, feed_id)
+                    except ApiError as err:
+                        # The export lists every resource of the dataset (NeTEx included) and can pass the
+                        # CSV cap; the recent entries of the dataset details still start the history.
+                        found, more = [], [Rejected("HISTORY_INCOMPLETE", org_id, feed_id, None,
+                                                    f"history export not read ({err}); recent entries only")]
                     notes.extend(more)
                     versions, ref = backfill(found or recent, self._fingerprint, self.settings.selection)
                 elif newest is not None:

@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import io
 import tempfile
 import unittest
@@ -14,6 +15,11 @@ SIGNED = "https://bucket.s3.amazonaws.com/feed.zip?AWSAccessKeyId=SECRETKEY&Sign
 class BrokenStream(io.BytesIO):
     def read(self, n=-1):
         raise ConnectionError("reset")
+
+
+class CutStream(io.BytesIO):
+    def read(self, n=-1):
+        raise http.client.IncompleteRead(b"partial")
 
 
 def opener_for(status=200, body=b"PK\x03\x04data", headers=None, stream=None, exc=None):
@@ -63,6 +69,7 @@ class DownloadTest(unittest.TestCase):
             (opener_for(body=b"x" * 1000), "TOO_LARGE"),
             (opener_for(body=b""), "DOWNLOAD_FAILED"),
             (opener_for(stream=BrokenStream(b"")), "DOWNLOAD_FAILED"),
+            (opener_for(stream=CutStream(b"")), "DOWNLOAD_FAILED"),
             (opener_for(exc=urllib.error.URLError("refused non-https redirect")), "DOWNLOAD_FAILED"),
         ]
         for opener, code in cases:

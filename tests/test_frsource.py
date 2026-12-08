@@ -131,6 +131,14 @@ class FrSourceTest(unittest.TestCase):
         gens = self.source().get_generations(ORG, FEED)
         self.assertEqual(([r.code for r in gens.rejected], gens.generations, self.world.urls), (["FEED_TOO_LARGE"], (), []))
 
+    def test_history_export_too_large(self):
+        # The export lists every resource of the dataset; past the cap the recent entries start the history.
+        src = self.source(max_csv_bytes=10)
+        gens = src.get_generations(ORG, FEED)
+        self.assertEqual([r.code for r in gens.rejected], ["HISTORY_INCOMPLETE"])
+        self.assertTrue(gens.generations)
+        self.assertIsNotNone(load_state(self.data, ORG, FEED)[1])  # the next run checks, not backfills again
+
     def test_budget(self):
         gens = self.source(download_budget=5).get_generations(ORG, FEED)
         self.assertEqual(([r.code for r in gens.rejected], self.world.urls), (["HISTORY_DEFERRED"], []))

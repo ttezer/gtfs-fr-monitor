@@ -8,6 +8,7 @@ logged, returned or stored. The size is capped both by Content-Length and while 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -100,7 +101,7 @@ def download_zip(
             while True:
                 try:
                     block = stream.read(CHUNK)
-                except (TimeoutError, ConnectionError, OSError) as err:
+                except (TimeoutError, ConnectionError, OSError, http.client.HTTPException) as err:  # IncompleteRead: cut off mid-stream
                     raise DownloadError("DOWNLOAD_FAILED", type(err).__name__) from None
                 if not block:
                     break

@@ -113,8 +113,10 @@ def _cmd_export_web(args: argparse.Namespace) -> int:
         from .canonical import write_json
         write_json(Path(args.json), export)
     if args.html:
-        # The report index is written next to the page and loaded after it, which keeps the page small.
-        page = {k: v for k, v in export.items() if k not in ("report_index", "metrics", "fields", "determinism")}
+        # The report index is written next to the page and loaded after it, which keeps the page small;
+        # each report file carries the route lineage rows of its own two publications instead.
+        page = {k: v for k, v in export.items()
+                if k not in ("report_index", "route_lineage", "metrics", "fields", "determinism")}
         payload = json.dumps(page, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
         template = Path(args.template).read_text(encoding="utf-8")
         if template.count("/*__EXPORT__*/") != 1:
@@ -127,20 +129,20 @@ def _cmd_export_web(args: argparse.Namespace) -> int:
                 raise SystemExit(str(err)) from None
         Path(args.html).parent.mkdir(parents=True, exist_ok=True)
         Path(args.html).write_text(template.replace("/*__EXPORT__*/", payload), encoding="utf-8")
-        from gtfs_fr_semantic.rawdiff import gzip_bytes
-
         from .canonical import dumps
+        from .webexport import site_json_bytes
 
+        gz = ext == ".json.gz"
         out = Path(args.html).parent / "reports"
         out.mkdir(parents=True, exist_ok=True)
         for old in [*out.rglob("*.json.gz"), *out.rglob("*.json")]:  # reports of an earlier export
             old.unlink()
         index = export["report_index"]
-        (out / f"index{ext}").write_bytes(gzip_bytes(index) if ext == ".json.gz" else dumps(index).encode("utf-8"))
+        (out / f"index{ext}").write_bytes(site_json_bytes(index, gz))
         for name, doc in files.items():  # reports/<org_id>/<feed_id>/<old_uid>__<new_uid><ext>
             path = out / f"{name}{ext}"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(gzip_bytes(doc) if ext == ".json.gz" else dumps(doc).encode("utf-8"))
+            path.write_bytes(site_json_bytes(doc, gz))
         (Path(args.html).parent / "metrics.json").write_text(dumps(export["metrics"]) + "\n", encoding="utf-8")
         from .atom import build_atom
 
@@ -153,8 +155,7 @@ def _cmd_export_web(args: argparse.Namespace) -> int:
             path = Path(args.html).parent / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(body)
-        fields = gzip_bytes(export["fields"]) if ext == ".json.gz" else dumps(export["fields"]).encode("utf-8")
-        (Path(args.html).parent / f"fields{ext}").write_bytes(fields)
+        (Path(args.html).parent / f"fields{ext}").write_bytes(site_json_bytes(export["fields"], gz))
         # Operational status for monitoring (watchdog, storage check): the export's status plus the
         # size of the site just written.
         site = Path(args.html).parent

@@ -90,6 +90,8 @@ class WebExportTest(unittest.TestCase):
         self.assertEqual(entry["feed"], [ORG, FEED])
         self.assertEqual(entry["summary"], report["summary"])
         self.assertIn(entry["classification"]["class"], ("MEANINGFUL_SERVICE_CHANGE", "TECHNICAL_OR_METADATA_ONLY"))
+        rows = files[f"{ORG}/{FEED}/{pair}"].pop("route_lineage")  # site copy: lineage of its two publications
+        self.assertEqual(rows, export["route_lineage"][f"{ORG}/{FEED}"]["routes"])
         self.assertEqual(files, {f"{ORG}/{FEED}/{pair}": report})
 
     def test_newest_stored_engine_version_wins(self):
@@ -135,6 +137,34 @@ class WebExportTest(unittest.TestCase):
             current.parent.mkdir(parents=True)
             current.write_bytes(gzip_bytes(report))
             self.assertEqual(shown({(ORG, FEED): set()}), [pair])  # a report of this version is always shown
+
+    def test_report_files_carry_lineage_of_their_publications(self):
+        from gtfs_fr_pipeline.webexport import ReportFiles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = copy.deepcopy(load_json(FIXTURES / "semantic" / "report-example.json"))
+            path = Path(tmp) / "r.report.json.gz"
+            path.write_bytes(gzip_bytes(report))
+            row = lambda pub, rid: {"publication_uid": pub, "source_route_id": rid, "canonical_route_id": f"route-{rid}"}
+            lineage = {f"{ORG}/{FEED}": {"routes": [row("a", "R1"), row("b", "R1"), row("c", "R1")], "relations": [{"old": []}]}}
+            files = ReportFiles({f"{ORG}/{FEED}/a__b": path, f"{ORG}/other/a__b": path}, [], lineage)
+            self.assertEqual(files[f"{ORG}/{FEED}/a__b"]["route_lineage"], [row("a", "R1"), row("b", "R1")])
+            self.assertNotIn("route_lineage", files[f"{ORG}/other/a__b"])  # feed without lineage: report unchanged
+
+
+class SiteJsonTest(unittest.TestCase):
+    def test_compact_reproducible_and_smaller_than_stored_form(self):
+        import gzip
+
+        from gtfs_fr_pipeline.webexport import site_json_bytes
+
+        doc = load_json(FIXTURES / "semantic" / "report-example.json")
+        gz = site_json_bytes(doc, True)
+        self.assertEqual(gz, site_json_bytes(doc, True))  # no timestamp in the gzip header
+        self.assertEqual(json.loads(gzip.decompress(gz)), doc)
+        self.assertEqual(json.loads(site_json_bytes(doc, False)), doc)
+        self.assertNotIn(b"\n", site_json_bytes(doc, False))
+        self.assertLess(len(gz), len(gzip_bytes(doc)))  # the data repository's indented form
 
 
 class ComparatorTest(unittest.TestCase):

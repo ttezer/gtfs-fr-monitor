@@ -1439,7 +1439,9 @@ function renderReport() {
   const tripCard = dayTypes(s.trips_by_day_type).map(d => { const x = s.trips_by_day_type[d]; const dv = x.after - x.before; return `${esc(dtLabel(d))}: <span class="num">${x.before} → ${x.after}</span> <span class="${dv > 0 ? "up" : dv < 0 ? "down" : "flat"} num">${signed(dv)}</span>`; }).join("<br>");
   const q = s.quality ? ["publish", "overall"].map(k => `${esc(t(k))}: <span class="num">${fmt1(s.quality[k].before)} → ${fmt1(s.quality[k].after)}</span>`).join("<br>") : "—";
   const changed = rep.lines.filter(l => l.status !== "unchanged"), same = rep.lines.filter(l => l.status === "unchanged");
-  const lineage = (DATA.route_lineage || {})[`${h.feed.org_id}/${h.feed.feed_id}`];
+  // The site's report files carry the lineage rows of their two publications; an export with the
+  // whole lineage embedded (route_lineage) still works.
+  const lineage = rep.route_lineage ? { routes: rep.route_lineage } : (DATA.route_lineage || {})[`${h.feed.org_id}/${h.feed.feed_id}`];
   const occurrence = new Map((lineage && lineage.routes || []).map(x => [`${x.publication_uid}|${x.source_route_id}`, x.canonical_route_id]));
   const routeLineageRows = ((rep.mappings && rep.mappings.routes) || []).map(x => {
     const oldId = (x.old || []).join(", "), newId = (x.new || []).join(", ");

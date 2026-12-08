@@ -103,9 +103,26 @@ class ReportFiles(Mapping):
     def __init__(self, paths: dict[str, Path], rules, route_lineage: dict[str, dict] | None = None) -> None:
         self._paths, self._rules = paths, rules
         self.route_lineage = route_lineage or {}
+        self._routes_by_publication: dict[str, dict[str, list[dict]]] = {}
 
     def __getitem__(self, name: str) -> dict:
-        return _read_report(self._paths[name], self._rules)[0]
+        doc = _read_report(self._paths[name], self._rules)[0]
+        rows = self._lineage_routes(name)
+        if rows:
+            doc["route_lineage"] = rows  # site copy only; the page needs no other lineage rows
+        return doc
+
+    def _lineage_routes(self, name: str) -> list[dict]:
+        """Route lineage rows of the report's two publications. The site carries them in each report
+        file instead of the whole lineage in the page (2026-12-08: 88 MiB of 91 MiB of index.html)."""
+        feed, _, pair = name.rpartition("/")
+        if feed not in self._routes_by_publication:
+            by_uid: dict[str, list[dict]] = {}
+            for row in (self.route_lineage.get(feed) or {}).get("routes", ()):
+                by_uid.setdefault(row["publication_uid"], []).append(row)
+            self._routes_by_publication[feed] = by_uid
+        by_uid = self._routes_by_publication[feed]
+        return [row for uid in dict.fromkeys(pair.split("__")) for row in by_uid.get(uid, ())]
 
     def __iter__(self):
         return iter(self._paths)
@@ -160,6 +177,14 @@ def report_files(root: Path, feeds: list[dict], engine_version: str,
         d["header"]["old"].get("from_date") or "", d["header"]["old"]["uid"])))
                for feed, docs in sorted(lineage_reports.items())}
     return index, ReportFiles(paths, rules, lineage)
+
+
+def site_json_bytes(doc, gz: bool) -> bytes:
+    """A data file of the site: compact JSON (sorted keys, no indentation), gzip-compressed
+    reproducibly when `gz`. The data repository keeps its indented canonical form; indentation made
+    the site's gzip report files a third larger (2026-12-08: 1,124 MiB instead of 759 MiB)."""
+    text = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    return gzip.compress(text, compresslevel=9, mtime=0) if gz else text
 
 
 PAIR_CODES = {MEANINGFUL: "M", TECHNICAL: "T", EQUIVALENT: "E"}
